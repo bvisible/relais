@@ -4,8 +4,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { api, type Account, type AccountSignIn, type AvailableUpdate, type Overview } from "./api";
+import { date } from "./format.ts";
 import { t, type MessageKey } from "./i18n";
-import { advisedOf, confirmLines, connectionOf, connectionSummary, forecastLine, relayOrder, resultLine, ringsOf, staleLine, usageLine, type DesktopPlan, type LiveSession, type Ring } from "./relay.ts";
+import { advisedOf, confirmLines, connectionOf, connectionSummary, forecastLine, frozenLine, relayOrder, resultLine, ringsOf, staleLine, usageLine, type DesktopPlan, type LiveSession, type Ring } from "./relay.ts";
 
 /** The panel's tabs, at its foot. */
 export type Tab = "accounts" | "conversations" | "settings";
@@ -44,9 +45,9 @@ export function RelayHome(props: {
   const { overview, now } = props;
   const accounts = overview?.accounts ?? [];
   const here = overview?.desktopOwner ?? null;
-  const connections = new Map(accounts.map((account) => [account.alias, connectionOf(account, props.signIns?.find((s) => s.alias === account.alias), here)]));
+  const connections = new Map(accounts.map((account) => [account.alias, connectionOf(account, props.signIns?.find((s) => s.alias === account.alias), here, now)]));
   const signedOut = new Set(accounts.filter((a) => connections.get(a.alias)?.terminal === "signedOut").map((a) => a.alias));
-  const summary = connectionSummary(accounts, props.signIns, here);
+  const summary = connectionSummary(accounts, props.signIns, here, now);
   const advised = advisedOf(accounts, props.signIns, here, overview?.best ?? null, now);
   const [target, setTarget] = useState<Account | null>(null);
   const [plan, setPlan] = useState<DesktopPlan | null>(null);
@@ -136,6 +137,14 @@ export function RelayHome(props: {
       {summary && accounts.length > 0 && (summary.toFix > 0 || !props.full) && (
         <p className={`relay-summary ${summary.toFix > 0 ? "is-todo" : ""}`}>
           {summary.toFix === 0 ? t("relayAllConnected") : summary.toFix === 1 ? t("relayToFixOne") : t("relayToFixMany", { n: summary.toFix })}
+          {summary.renew > 1 && (
+            <>
+              {" · "}
+              <button className="relay-link" onClick={() => void api.renewSignIns(false)}>
+                {t("relayRenewAll")}
+              </button>
+            </>
+          )}
         </p>
       )}
 
@@ -221,11 +230,19 @@ export function RelayHome(props: {
                   </button>
                   {isHere && <span className="relay-chip">{t("relayHere")}</span>}
                 </div>
-                <div className="relay-usage">{[usageLine(account, now), staleLine(account, now)].filter(Boolean).join(" · ")}</div>
+                <div className="relay-usage">{connection?.terminal === "signedOut" ? frozenLine(account, now) : [usageLine(account, now), staleLine(account, now)].filter(Boolean).join(" · ")}</div>
                 {isHere && forecastLine(account, now) && <div className="relay-usage">{forecastLine(account, now)}</div>}
                 {connection?.terminal === "otherAccount" && (
                   <div className="relay-todo">
                     {t("relayTerminalOther", { email: connection.otherEmail ?? "?" })} ·{" "}
+                    <button className="relay-link" onClick={() => props.onSignIn(account.alias)}>
+                      {t("relayReconnect")}
+                    </button>
+                  </div>
+                )}
+                {connection?.terminal === "ending" && connection.endsAt != null && (
+                  <div className="relay-todo">
+                    {t("relayEnding", { date: date(connection.endsAt) })} ·{" "}
                     <button className="relay-link" onClick={() => props.onSignIn(account.alias)}>
                       {t("relayReconnect")}
                     </button>

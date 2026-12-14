@@ -633,6 +633,12 @@ function AccountsPage(props: {
             </span>
           ))}
         </div>
+        <div className="summary-renew">
+          <button className="button" onClick={() => void api.renewSignIns(true)}>
+            {t("renewSameDay")}
+          </button>
+          <span className="muted tiny">{t("renewSameDayHint")}</span>
+        </div>
       </section>
 
       {accounts.map((account) => (
@@ -733,10 +739,10 @@ function AccountCard(props: {
       <div className="badges">
         {signIn == null ? (
           <span className="badge">{props.checking ? t("checking") : t("signInUnknown")}</span>
-        ) : signIn.signedIn ? (
-          <span className="badge badge-ok">
+        ) : signIn.signedIn && (signIn.expiresAt == null || signIn.expiresAt > now) ? (
+          <span className={`badge ${signIn.expiresAt != null && signIn.expiresAt - now <= 5 * 86_400 ? "badge-off" : "badge-ok"}`}>
             <span className="badge-dot" />
-            {t("signedIn")}
+            {signIn.expiresAt == null ? t("signedIn") : t("signedInUntil", { date: date(signIn.expiresAt) })}
           </span>
         ) : (
           <span className="badge badge-off">

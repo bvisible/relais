@@ -19,7 +19,9 @@ case "$1 $2" in
   "auth status")
     if [ -f "$dir/.credentials.json" ]; then
       email=$(cat "$dir/.credentials.json")
-      printf '{"loggedIn":true,"email":"%s","orgId":"org-%s","subscriptionType":"max"}' "$email" "$email"
+      expires=""
+      if [ -f "$dir/.expires" ]; then expires=",\"loginExpiresAt\":\"$(cat "$dir/.expires")\""; fi
+      printf '{"loggedIn":true,"email":"%s","orgId":"org-%s","subscriptionType":"max"%s}' "$email" "$email" "$expires"
       exit 0
     fi
     printf '{"loggedIn":false}'
@@ -276,6 +278,38 @@ fn exec_runs_claude_in_the_profile_of_the_active_account() {
         "{log}"
     );
     assert!(lines[1].ends_with("ARGS=-p hello"), "{log}");
+}
+
+#[test]
+fn exec_leaves_a_profile_the_caller_chose() {
+    let env = Env::new();
+    env.sign_in_default("main@example.com");
+    assert_ok(&env.run(&["init"]));
+    assert_ok(&env.add_account("work", "work@example.com"));
+    assert_ok(&env.run(&["switch", "work"]));
+    let chosen = env.root.path().join("elsewhere");
+
+    let output = env
+        .relais()
+        .args(["exec", "--", "auth", "status"])
+        .env("CLAUDE_CONFIG_DIR", &chosen)
+        .output()
+        .unwrap();
+    let run = env
+        .relais()
+        .args(["exec", "--", "--version"])
+        .env("CLAUDE_CONFIG_DIR", &chosen)
+        .output()
+        .unwrap();
+
+    assert_ok(&run);
+    let log = env.log();
+    let last = log.lines().last().unwrap_or_default();
+    assert!(
+        last.starts_with(&format!("CONFIG_DIR={}", chosen.display())),
+        "the caller's profile was replaced: {log}"
+    );
+    assert!(!output.status.success(), "nobody is signed in there");
 }
 
 #[test]
@@ -536,6 +570,94 @@ fn list_takes_the_figures_claude_code_fetched_itself() {
         "Claude Code was asked again: {}",
         env.log()
     );
+}
+
+fn iso_in(secs: i64) -> String {
+    chrono::DateTime::from_timestamp(chrono_now() + secs, 0)
+        .unwrap()
+        .to_rfc3339()
+}
+
+#[test]
+fn list_marks_a_sign_in_gone_or_ending_soon() {
+    let env = Env::new();
+    env.sign_in_default("main@example.com");
+    assert_ok(&env.run(&["init"]));
+    assert_ok(&env.add_account("work", "work@example.com"));
+    let now = chrono_now();
+    fs::write(
+        env.home().join(".relais/logins.json"),
+        json!({
+            "main": {"signedIn": false, "checkedAt": now},
+            "work": {"signedIn": true, "expiresAt": now + 2 * 86_400, "checkedAt": now},
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let output = env.run(&["list"]);
+
+    assert_ok(&output);
+    let listing = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        listing.contains("signed out: relais account login main"),
+        "{listing}"
+    );
+    assert!(listing.contains("sign-in ends in 2d"), "{listing}");
+}
+
+#[test]
+fn what_doctor_finds_signed_out_is_told_by_list_too() {
+    let env = Env::new();
+    env.sign_in_default("main@example.com");
+    assert_ok(&env.run(&["init"]));
+    assert_ok(&env.add_account("work", "work@example.com"));
+    fs::remove_file(profile(&env, "work").join(".credentials.json")).unwrap();
+
+    let doctor = env.run(&["doctor"]);
+    let listed = env.run(&["list"]);
+
+    assert!(
+        text(&doctor).contains("relais account login work"),
+        "{}",
+        text(&doctor)
+    );
+    assert!(
+        text(&listed).contains("signed out: relais account login work"),
+        "{}",
+        text(&listed)
+    );
+}
+
+#[test]
+fn account_renew_signs_in_again_only_the_accounts_that_need_it() {
+    let env = Env::new();
+    env.sign_in_default("main@example.com");
+    assert_ok(&env.run(&["init"]));
+    assert_ok(&env.add_account("work", "work@example.com"));
+    fs::write(env.home().join(".claude/.expires"), iso_in(20 * 86_400)).unwrap();
+    let work = profile(&env, "work");
+    fs::remove_file(work.join(".credentials.json")).unwrap();
+
+    let output = env
+        .relais()
+        .args(["account", "renew"])
+        .env("FAKE_LOGIN_EMAIL", "work@example.com")
+        .output()
+        .unwrap();
+
+    assert_ok(&output);
+    assert!(
+        work.join(".credentials.json").is_file(),
+        "{}",
+        text(&output)
+    );
+    assert_eq!(
+        fs::read_to_string(env.home().join(".claude/.credentials.json")).unwrap(),
+        "main@example.com"
+    );
+    let doctor = env.run(&["doctor"]);
+    assert!(text(&doctor).contains("until"), "{}", text(&doctor));
 }
 
 #[test]

@@ -128,6 +128,8 @@ export type AccountSignIn = {
   signedIn: boolean | null;
   email: string | null;
   plan: string | null;
+  /** When the sign-in ends, when Claude Code states it. */
+  expiresAt: number | null;
 };
 
 export type DesktopSwitch = SwitchResult & { overview: Overview };
@@ -151,6 +153,7 @@ export const api = {
   checkUpdate: () => call<AvailableUpdate | null>("check_update"),
   installUpdate: () => call<void>("install_update"),
   signInAgain: (alias: string) => call<void>("sign_in_again", { alias }),
+  renewSignIns: (all: boolean) => call<void>("renew_sign_ins", { all }),
   removeAccount: (alias: string) => call<Overview>("remove_account", { alias }),
   /** What switching Claude to `alias` would do; changes nothing. */
   desktopPlan: (alias: string) => call<DesktopPlan>("desktop_plan", { alias }),
@@ -290,6 +293,8 @@ let previewState: Overview = {
 };
 
 const previewSignedOut = new Set<string>();
+// Days left on each preview sign-in: studio's ends soon.
+const previewSignInDays = (alias: string) => ({ main: 21, studio: 3, spare: 26, work: 12 })[alias] ?? 20;
 let previewSignInOpenedAt: number | null = null;
 
 const days = (used: (number | null)[], limited: number[]) => used.map((value, index) => ({ used: value, limited: limited.includes(index) }));
@@ -329,10 +334,10 @@ async function preview<T>(command: string, args?: Record<string, unknown>): Prom
     return previewState.accounts
       .filter((a) => args?.only == null || a.alias === args.only)
       // `?state=connections`: work's terminal profile holds another account.
-      .map((a) => ({ alias: a.alias, signedIn: !previewSignedOut.has(a.alias), email: previewMode === "connections" && a.alias === "work" ? "spare@example.com" : a.email, plan: "max" })) as T;
+      .map((a) => ({ alias: a.alias, signedIn: !previewSignedOut.has(a.alias), email: previewMode === "connections" && a.alias === "work" ? "spare@example.com" : a.email, plan: "max", expiresAt: previewSignedOut.has(a.alias) ? null : nowSecs() + previewSignInDays(a.alias) * 86400 })) as T;
   }
   if (command === "sign_in_again") previewSignInOpenedAt = Date.now();
-  if (command === "sign_in_again" || command === "allow_measure") return undefined as T;
+  if (command === "sign_in_again" || command === "allow_measure" || command === "renew_sign_ins") return undefined as T;
   if (command === "refresh_usage") await new Promise((resolve) => setTimeout(resolve, args?.force ? 2500 : 300));
   if (command === "desktop_plan") {
     await new Promise((resolve) => setTimeout(resolve, 150));

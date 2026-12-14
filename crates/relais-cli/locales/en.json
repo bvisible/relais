@@ -64,7 +64,7 @@
   "doctor.claude": "claude: {path} ({version})",
   "doctor.accounts": "Accounts: {count}, active: {active}",
   "doctor.account_ok": "{alias}: signed in as {email}",
-  "doctor.account_signed_out": "{alias}: not signed in (run `CLAUDE_CONFIG_DIR={dir} claude auth login`)",
+  "doctor.account_signed_out": "{alias}: not signed in (run `relais account login {alias}`)",
   "doctor.account_mismatch": "{alias}: signed in as {actual}, registered as {expected}",
   "doctor.links": "{alias}: {count} shared entries linked",
   "doctor.conflicts": "{alias}: real files where links are expected: {names}",
@@ -179,5 +179,18 @@
   "resets.kind.session": "5-hour",
   "resets.kind.weekly": "weekly",
   "resets.kind.fable": "Fable",
-  "resets.kind.full": "full"
+  "resets.kind.full": "full",
+  "help.account.renew": "Sign accounts in again, one after the other: those signed out or ending soon",
+  "help.account.renew.all": "Every account, so they all end on the same day",
+  "login.signed_out": "⚠ signed out: relais account login {alias}",
+  "login.ending": "⚠ sign-in ends in {in} ({date}): relais account renew",
+  "login.default_browser": "{alias} opens in your default browser: be signed in to claude.ai as {email} there first.",
+  "renew.none": "Every sign-in holds:",
+  "renew.ask": "{alias} ({email}): Enter to sign in, s to skip: ",
+  "renew.until": "{alias}: signed in until {date}",
+  "renew.signed_out": "{alias}: signed out",
+  "renew.unknown": "{alias}: end date not known",
+  "doctor.account_ok_until": "{alias}: signed in as {email}, until {date}",
+  "alert.login": "{alias}: the sign-in ends on {date}",
+  "alert.login_detail": "Open Relais and choose “Sign in again”."
 }

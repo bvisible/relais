@@ -1,6 +1,7 @@
 //! Turns readings and timestamps into short translated text.
 
 use chrono::{Datelike, Local, TimeZone};
+use relais_core::logins::LoginState;
 use relais_core::resets::{AccountResets, ResetKind, SESSION, WEEK};
 use relais_core::usage::{Availability, UsageReading};
 
@@ -123,6 +124,18 @@ pub fn usage(reading: Option<&UsageReading>, now: i64) -> String {
     }
     parts.push(freshness);
     parts.join(" · ")
+}
+
+/// What to say under an account whose sign-in is gone or ends soon.
+pub fn login(state: LoginState, alias: &str, now: i64) -> Option<String> {
+    match state {
+        LoginState::SignedOut => Some(t("login.signed_out", &[("alias", alias)])),
+        LoginState::Ending(at) => Some(t(
+            "login.ending",
+            &[("in", &remaining(at, now)), ("date", &date(at))],
+        )),
+        LoginState::Holds(_) | LoginState::Unknown => None,
+    }
 }
 
 /// How long resets taken are told: the length of a week.

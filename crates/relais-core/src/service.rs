@@ -20,6 +20,7 @@ use crate::folders::{self, FolderRules};
 use crate::fsutil;
 use crate::history::{self, HistoryStore, Sample};
 use crate::layout::Layout;
+use crate::logins::{Login, LoginState, LoginStore};
 use crate::registry::{self, Account, Registry};
 use crate::resets::{self, AccountResets, ResetStore};
 use crate::sessions::SessionAccounts;
@@ -73,6 +74,8 @@ pub const MEASURED_LATELY: i64 = 10 * 60;
 /// How often each account is measured in the background. An account nobody
 /// uses does not move, and the one in use has the status line besides.
 pub const USAGE_EVERY: i64 = 15 * 60;
+/// How often an account's sign-in is checked in the background.
+pub const LOGIN_CHECK_EVERY: i64 = 30 * 60;
 /// How long Claude Code gets to show an account's limits.
 const USAGE_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45);
 
@@ -765,6 +768,7 @@ impl Relais {
         // another account would tell someone else's. The check takes a quarter
         // of a second; when it fails, the question is asked anyway.
         if let Ok(status) = claude::auth_status(binary, account.config_dir.as_deref()) {
+            self.note_login(alias, &status, now.timestamp());
             let another = match (&status.email, &account.email) {
                 (Some(there), Some(ours)) => !there.eq_ignore_ascii_case(ours),
                 _ => false,
@@ -792,6 +796,79 @@ impl Relais {
         // What Claude Code learned of the resets while it measured.
         let _ = self.adopt_cached_usage(alias);
         Ok(Some(reading))
+    }
+
+    /// What was last seen of an account's sign-in.
+    pub fn login_of(&self, alias: &str) -> Option<Login> {
+        LoginStore::new(&self.layout.relais_dir).get(alias)
+    }
+
+    /// Keeps what Claude Code said of an account's sign-in. Over SSH the
+    /// Keychain is out of reach and everything looks signed out: that is not
+    /// kept.
+    pub fn note_login(&self, alias: &str, status: &claude::AuthStatus, now: i64) {
+        if !status.logged_in && std::env::var_os("SSH_CONNECTION").is_some() {
+            return;
+        }
+        let Some(account) = self.registry.get(alias) else {
+            return;
+        };
+        // Best effort: the next check writes it again.
+        let _ = LoginStore::new(&self.layout.relais_dir).note(
+            alias,
+            status,
+            account.email.as_deref(),
+            now,
+        );
+    }
+
+    /// Whether the sign-in was not checked for a while.
+    pub fn needs_login_check(&self, alias: &str, now: i64) -> bool {
+        self.login_of(alias)
+            .is_none_or(|login| now - login.checked_at >= LOGIN_CHECK_EVERY)
+    }
+
+    /// Asks Claude Code whether `alias` is signed in, and until when.
+    pub fn check_login(&self, alias: &str, binary: &Path, now: i64) -> Result<()> {
+        let account = self
+            .registry
+            .get(alias)
+            .ok_or_else(|| Error::UnknownAccount(alias.to_string()))?;
+        let status = claude::auth_status(binary, account.config_dir.as_deref())?;
+        self.note_login(alias, &status, now);
+        Ok(())
+    }
+
+    /// The accounts to sign in again: those signed out first, then those
+    /// whose sign-in ends soonest.
+    pub fn accounts_to_renew(&self, now: i64) -> Vec<String> {
+        let logins = LoginStore::new(&self.layout.relais_dir).all();
+        let mut due: Vec<(i64, String)> = self
+            .registry
+            .accounts
+            .iter()
+            .filter_map(|account| {
+                let at = match logins.get(&account.alias)?.state(now) {
+                    LoginState::SignedOut => 0,
+                    LoginState::Ending(at) => at,
+                    LoginState::Holds(_) | LoginState::Unknown => return None,
+                };
+                Some((at, account.alias.clone()))
+            })
+            .collect();
+        due.sort_by_key(|(at, _)| *at);
+        due.into_iter().map(|(_, alias)| alias).collect()
+    }
+
+    /// The sign-ins ending soon the user has not been told about yet, when
+    /// notifications are on.
+    pub fn due_login_alerts(&self, now: i64) -> Vec<(String, i64)> {
+        if !self.alerts_on() {
+            return Vec::new();
+        }
+        LoginStore::new(&self.layout.relais_dir)
+            .take_ending(now)
+            .unwrap_or_default()
     }
 
     /// The resets an account took and holds, as far as Relais saw them.
@@ -1457,6 +1534,55 @@ sleep 20
         chrono::DateTime::from_timestamp(at, 0)
             .unwrap()
             .with_timezone(&chrono::FixedOffset::east_opt(2 * 3600).unwrap())
+    }
+
+    fn signed_in_until(dir: &Path, email: &str, ends: &str) -> PathBuf {
+        let path = dir.join("claude-login");
+        let script = format!(
+            "#!/bin/sh\nprintf '{{\"loggedIn\":true,\"email\":\"{email}\",\"loginExpiresAt\":\"{ends}\"}}'\n"
+        );
+        fs::write(&path, script).unwrap();
+        fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_check_keeps_the_date_a_sign_in_ends() {
+        let (root, relais) = fixture();
+        let binary = signed_in_until(root.path(), WORK_EMAIL, "2027-01-04T00:00:00Z");
+
+        assert!(relais.needs_login_check("work", NOW));
+        relais.check_login("work", &binary, NOW).unwrap();
+
+        let login = relais.login_of("work").unwrap();
+        assert!(login.signed_in);
+        assert_eq!(login.expires_at, Some(1_799_020_800));
+        assert!(!relais.needs_login_check("work", NOW + 60));
+        assert!(relais.needs_login_check("work", NOW + LOGIN_CHECK_EVERY));
+    }
+
+    #[test]
+    fn accounts_to_renew_are_those_gone_or_ending_soon() {
+        let (_root, relais) = fixture();
+        let status = |signed_in: bool, ends: Option<i64>| crate::claude::cli::AuthStatus {
+            logged_in: signed_in,
+            email: None,
+            org_id: None,
+            org_name: None,
+            subscription_type: None,
+            login_expires_at: ends,
+        };
+
+        relais.note_login("main", &status(true, Some(NOW + 20 * 86_400)), NOW);
+        relais.note_login("work", &status(false, None), NOW);
+        assert_eq!(relais.accounts_to_renew(NOW), vec!["work".to_string()]);
+
+        relais.note_login("main", &status(true, Some(NOW + 86_400)), NOW);
+        assert_eq!(
+            relais.accounts_to_renew(NOW),
+            vec!["work".to_string(), "main".to_string()],
+            "the one already gone first"
+        );
     }
 
     #[test]

@@ -12,6 +12,7 @@ use relais_core::claude::desktop_app::{DesktopApp, DESKTOP_QUIT_WAIT, DESKTOP_SI
 use relais_core::claude::desktop_carry::OwnConversations;
 use relais_core::claude::desktop_switch::{self, SignIn, Started, SwitchPlan};
 use relais_core::claude::{desktop_identity, transcripts, usage_probe};
+use relais_core::logins::LoginState;
 use relais_core::registry::{self, Account};
 use relais_core::service::{Relais, SignedIn, MEASURED_LATELY};
 use relais_core::usage::Availability;
@@ -349,6 +350,7 @@ pub fn account_add(target: &str) -> Outcome {
     }
     relais.save()?;
     prepare(&relais, &account);
+    relais.note_login(&alias, &status, now());
     println!(
         "{}",
         t(
@@ -420,6 +422,18 @@ pub fn account_login(alias: &str) -> Outcome {
         .ok_or_else(|| Error::UnknownAccount(alias.to_string()))?;
     prepare(&relais, &account);
     println!("{}", t("login.signin", &[("alias", alias)]));
+    // Without a Chrome profile of its own the page opens wherever claude.ai
+    // is already signed in: the wrong account there would sign this one out.
+    if account.chrome_profile.is_none() || account.config_dir.is_none() {
+        let email = account.email.clone().unwrap_or_default();
+        println!(
+            "{}",
+            t(
+                "login.default_browser",
+                &[("alias", alias), ("email", &email)]
+            )
+        );
+    }
     let config_dir = account.config_dir.as_deref();
     let mut login = claude::command_for_profile(&binary, config_dir);
     login.args(["auth", "login", "--claudeai"]);
@@ -447,6 +461,7 @@ pub fn account_login(alias: &str) -> Outcome {
             )));
         }
     }
+    relais.note_login(alias, &status, now());
     println!(
         "{}",
         t(
@@ -509,6 +524,89 @@ pub fn account_adopt(alias: Option<String>) -> Outcome {
         )
     );
     Ok(0)
+}
+
+/// Signs accounts in again, one after the other: those signed out or ending
+/// soon, or every account with `all` so that they all end on the same day.
+pub fn account_renew(all: bool) -> Outcome {
+    let relais = load()?;
+    require_accounts(&relais)?;
+    check_logins(&relais)?;
+    let now = now();
+    let due = if all {
+        relais
+            .registry
+            .accounts
+            .iter()
+            .map(|account| account.alias.clone())
+            .collect()
+    } else {
+        relais.accounts_to_renew(now)
+    };
+    if due.is_empty() {
+        println!("{}", t("renew.none", &[]));
+        print_logins(&relais, now);
+        return Ok(0);
+    }
+    let interactive = std::io::stdin().is_terminal();
+    for alias in &due {
+        if interactive {
+            let email = relais
+                .registry
+                .get(alias)
+                .and_then(|account| account.email.clone())
+                .unwrap_or_default();
+            print!("{}", t("renew.ask", &[("alias", alias), ("email", &email)]));
+            let _ = std::io::stdout().flush();
+            let mut answer = String::new();
+            let _ = std::io::stdin().read_line(&mut answer);
+            if answer.trim().eq_ignore_ascii_case("s") {
+                continue;
+            }
+        }
+        // One account that fails does not stop the others.
+        if let Err(failure) = account_login(alias) {
+            warn(failure.describe());
+        }
+    }
+    check_logins(&relais)?;
+    print_logins(&relais, self::now());
+    Ok(0)
+}
+
+/// Asks Claude Code about every account's sign-in, side by side.
+fn check_logins(relais: &Relais) -> Result<(), Failure> {
+    let binary = claude_binary()?;
+    let now = now();
+    std::thread::scope(|scope| {
+        for account in &relais.registry.accounts {
+            let binary = &binary;
+            scope.spawn(move || {
+                // Best effort: an account not checked keeps what was known.
+                let _ = relais.check_login(&account.alias, binary, now);
+            });
+        }
+    });
+    Ok(())
+}
+
+/// Every account with the date its sign-in ends.
+fn print_logins(relais: &Relais, now: i64) {
+    for account in &relais.registry.accounts {
+        let state = relais
+            .login_of(&account.alias)
+            .map_or(LoginState::Unknown, |login| login.state(now));
+        let key = match state {
+            LoginState::Holds(_) | LoginState::Ending(_) => "renew.until",
+            LoginState::SignedOut => "renew.signed_out",
+            LoginState::Unknown => "renew.unknown",
+        };
+        let date = match state {
+            LoginState::Holds(at) | LoginState::Ending(at) => format::date(at),
+            _ => String::new(),
+        };
+        println!("{}", t(key, &[("alias", &account.alias), ("date", &date)]));
+    }
 }
 
 pub fn account_remove(alias: &str) -> Outcome {
@@ -592,6 +690,12 @@ fn list_accounts() -> Outcome {
             account.alias,
             account.email.as_deref().unwrap_or(""),
         );
+        let login = relais
+            .login_of(&account.alias)
+            .map(|login| login.state(now));
+        if let Some(line) = login.and_then(|state| format::login(state, &account.alias, now)) {
+            println!("    {line}");
+        }
         for line in format::resets(&relais.resets_of(&account.alias), now) {
             println!("    {line}");
         }
@@ -642,6 +746,13 @@ pub fn sync() -> Outcome {
 /// Never stands in Claude's way: without accounts, it runs Claude unchanged.
 pub fn exec(account_override: Option<&str>, args: Vec<OsString>) -> Outcome {
     let binary = claude_binary()?;
+    // A profile the caller named (`CLAUDE_CONFIG_DIR=… claude auth login`, a
+    // shell of a session already running in one) is theirs: the active account
+    // never replaces it. Signing in would otherwise land in the wrong profile.
+    let chosen = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|dir| !dir.is_empty());
+    if let (None, Some(dir)) = (account_override, &chosen) {
+        return run_claude(&binary, Some(Path::new(dir)), &args, None).map(exit_code);
+    }
     let mut relais = match load() {
         Ok(relais) if !relais.registry.accounts.is_empty() => relais,
         _ => return run_claude(&binary, None, &args, None).map(exit_code),
@@ -1257,16 +1368,31 @@ fn doctor_measure(relais: &Relais, account: &Account) {
 
 fn doctor_account(relais: &Relais, account: &Account, binary: &Path) {
     doctor_measure(relais, account);
-    match claude::auth_status(binary, account.config_dir.as_deref()) {
+    let status = claude::auth_status(binary, account.config_dir.as_deref());
+    // Kept either way: `relais list` then says which account is signed out.
+    if let Ok(status) = &status {
+        relais.note_login(&account.alias, status, now());
+    }
+    match status {
         Ok(status) if status.logged_in => {
+            let ends = status.login_expires_at;
             let actual = status.email.unwrap_or_default();
             let expected = account.email.clone().unwrap_or_default();
             if expected.is_empty() || actual.eq_ignore_ascii_case(&expected) {
+                let key = match ends {
+                    Some(_) => "doctor.account_ok_until",
+                    None => "doctor.account_ok",
+                };
+                let date = ends.map(format::date).unwrap_or_default();
                 println!(
                     "✓ {}",
                     t(
-                        "doctor.account_ok",
-                        &[("alias", &account.alias), ("email", &actual)]
+                        key,
+                        &[
+                            ("alias", &account.alias),
+                            ("email", &actual),
+                            ("date", &date)
+                        ]
                     )
                 );
             } else {
@@ -1288,22 +1414,10 @@ fn doctor_account(relais: &Relais, account: &Account, binary: &Path) {
                 );
             }
         }
-        _ => {
-            let dir = account
-                .config_dir
-                .clone()
-                .unwrap_or_else(|| relais.layout.claude_dir.clone());
-            println!(
-                "✗ {}",
-                t(
-                    "doctor.account_signed_out",
-                    &[
-                        ("alias", &account.alias),
-                        ("dir", &dir.display().to_string())
-                    ]
-                )
-            );
-        }
+        _ => println!(
+            "✗ {}",
+            t("doctor.account_signed_out", &[("alias", &account.alias)])
+        ),
     }
     if let Ok(Some(report)) = relais.prepare_profile(account) {
         let count = report.created.len() + report.already_linked.len();

@@ -64,7 +64,7 @@
   "doctor.claude": "claude : {path} ({version})",
   "doctor.accounts": "Comptes : {count}, actif : {active}",
   "doctor.account_ok": "{alias} : connecté en tant que {email}",
-  "doctor.account_signed_out": "{alias} : pas connecté (lance `CLAUDE_CONFIG_DIR={dir} claude auth login`)",
+  "doctor.account_signed_out": "{alias} : pas connecté (lance `relais account login {alias}`)",
   "doctor.account_mismatch": "{alias} : connecté en tant que {actual}, enregistré comme {expected}",
   "doctor.links": "{alias} : {count} éléments communs reliés",
   "doctor.conflicts": "{alias} : de vrais fichiers à la place des liens attendus : {names}",
@@ -179,5 +179,18 @@
   "resets.kind.session": "5 h",
   "resets.kind.weekly": "semaine",
   "resets.kind.fable": "Fable",
-  "resets.kind.full": "complète"
+  "resets.kind.full": "complète",
+  "help.account.renew": "Reconnecter les comptes l'un après l'autre : ceux déconnectés ou proches de la fin",
+  "help.account.renew.all": "Tous les comptes, pour qu'ils finissent le même jour",
+  "login.signed_out": "⚠ pas connecté : relais account login {alias}",
+  "login.ending": "⚠ la connexion finit dans {in} ({date}) : relais account renew",
+  "login.default_browser": "{alias} s'ouvre dans ton navigateur par défaut : connecte-toi d'abord à claude.ai avec {email}.",
+  "renew.none": "Toutes les connexions tiennent :",
+  "renew.ask": "{alias} ({email}) : Entrée pour se connecter, s pour passer : ",
+  "renew.until": "{alias} : connecté jusqu'au {date}",
+  "renew.signed_out": "{alias} : pas connecté",
+  "renew.unknown": "{alias} : date de fin inconnue",
+  "doctor.account_ok_until": "{alias} : connecté en tant que {email}, jusqu'au {date}",
+  "alert.login": "{alias} : la connexion finit le {date}",
+  "alert.login_detail": "Ouvre Relais et choisis « Reconnecter »."
 }

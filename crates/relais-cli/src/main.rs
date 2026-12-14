@@ -132,6 +132,11 @@ enum AccountAction {
     Login {
         alias: String,
     },
+    Renew {
+        /// Every account, so they all end on the same day.
+        #[arg(long)]
+        all: bool,
+    },
     Remove {
         alias: String,
     },
@@ -190,6 +195,10 @@ fn localized_command() -> clap::Command {
         account
             .mut_subcommand("add", |sub| sub.about(t("help.account.add", &[])))
             .mut_subcommand("login", |sub| sub.about(t("help.account.login", &[])))
+            .mut_subcommand("renew", |sub| {
+                sub.about(t("help.account.renew", &[]))
+                    .mut_arg("all", |arg| arg.help(t("help.account.renew.all", &[])))
+            })
             .mut_subcommand("remove", |sub| sub.about(t("help.account.remove", &[])))
             .mut_subcommand("adopt", |sub| sub.about(t("help.account.adopt", &[])))
     })
@@ -214,6 +223,9 @@ fn main() -> ExitCode {
         Commands::Account {
             action: AccountAction::Login { alias },
         } => commands::account_login(&alias),
+        Commands::Account {
+            action: AccountAction::Renew { all },
+        } => commands::account_renew(all),
         Commands::Account {
             action: AccountAction::Remove { alias },
         } => commands::account_remove(&alias),

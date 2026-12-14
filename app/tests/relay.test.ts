@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import { projectShares } from "../src/format.ts";
 
-import { advisedOf, confirmLines, connectionOf, connectionSummary, forecastLine, relayOrder, resultLine, ringsOf, staleLine, usageLine } from "../src/relay.ts";
+import { advisedOf, confirmLines, connectionOf, connectionSummary, forecastLine, frozenLine, relayOrder, resultLine, ringsOf, staleLine, usageLine } from "../src/relay.ts";
 
 const plan = (extra: Partial<{ conversations: number; own: number; live: number; untested: string | null; signIn: "parked" | "oldFolder" | "none" }> = {}) => ({ from: "main", conversations: 3, own: 0, live: 0, untested: null, signIn: "parked" as const, ...extra });
 
@@ -163,11 +163,31 @@ test("an account Claude Desktop never signed in to has its Desktop connection to
   assert.equal(connectionOf(ready("work", false), signIn("work", true, "work@example.com"), "work").desktop, "ready");
 });
 
+const until = (alias: string, expiresAt: number) => ({ ...signIn(alias, true, `${alias}@example.com`), expiresAt });
+
+test("a sign-in ending within five days is to redo, and one past its date is gone", () => {
+  const soon = connectionOf(ready("work"), until("work", NOW + 3 * 86400), "main", NOW);
+  assert.deepEqual(soon, { terminal: "ending", endsAt: NOW + 3 * 86400, desktop: "ready" });
+  assert.equal(connectionOf(ready("work"), until("work", NOW + 20 * 86400), "main", NOW).terminal, "ready");
+  assert.equal(connectionOf(ready("work"), until("work", NOW - 1), "main", NOW).terminal, "signedOut");
+});
+
+test("the summary counts the terminals to sign in again apart", () => {
+  const accounts = [ready("a"), ready("b"), ready("c", false)];
+  const checked = [until("a", NOW + 86400), signIn("b", false, null), until("c", NOW + 20 * 86400)];
+  assert.deepEqual(connectionSummary(accounts, checked, "a", NOW), { toFix: 3, renew: 2 });
+});
+
+test("a signed-out account's figures are told as old, not as its state", () => {
+  assert.equal(plain(frozenLine(account("a", 100, 100, { limited: true, observedAt: NOW - 5 * 86400 }), NOW)), "chiffres figés · mesuré il y a 5 j");
+  assert.equal(plain(frozenLine(account("a", null, null, { observedAt: null }), NOW)), "pas encore mesuré");
+});
+
 test("the summary counts the accounts whose connections are to redo, once the terminals were checked", () => {
   const accounts = [ready("a"), ready("b"), ready("c", false), ready("d")];
   const checked = [signIn("a", true, "a@example.com"), signIn("b", true, "x@example.com"), signIn("c", true, "c@example.com")];
-  assert.deepEqual(connectionSummary(accounts, checked, "a"), { toFix: 2 });
-  assert.deepEqual(connectionSummary(accounts.slice(0, 1), checked, "a"), { toFix: 0 });
+  assert.deepEqual(connectionSummary(accounts, checked, "a"), { toFix: 2, renew: 1 });
+  assert.deepEqual(connectionSummary(accounts.slice(0, 1), checked, "a"), { toFix: 0, renew: 0 });
   assert.equal(connectionSummary(accounts, null, "a"), null);
 });
 

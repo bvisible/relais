@@ -156,34 +156,52 @@ export function relayOrder<T extends Line>(accounts: T[], desktopOwner: string |
 /** Figures older than this say nothing about an account's room left. */
 const ADVICE_MAX_AGE = 6 * 3600;
 
-type SignedIn = { alias: string; signedIn: boolean | null; email: string | null };
+type SignedIn = { alias: string; signedIn: boolean | null; email: string | null; expiresAt?: number | null };
+
+/** A sign-in ending within this time is worth renewing now. */
+const ENDING_SOON = 5 * 86_400;
 
 /** Where an account can work: its terminal profile signed in with it, and
  * Claude Desktop holding its sign-in (in place, or kept for a switch). */
 export type Connection = {
-  terminal: "ready" | "signedOut" | "otherAccount" | "unknown";
+  terminal: "ready" | "ending" | "signedOut" | "otherAccount" | "unknown";
   /** The account the terminal profile is signed in with instead. */
   otherEmail?: string;
+  /** When the sign-in ends, told once that is soon. */
+  endsAt?: number;
   desktop: "ready" | "missing";
 };
 
-export function connectionOf(account: { alias: string; email: string | null; desktopFolder: boolean }, signIn: SignedIn | undefined, desktopOwner: string | null): Connection {
+export function connectionOf(account: { alias: string; email: string | null; desktopFolder: boolean }, signIn: SignedIn | undefined, desktopOwner: string | null, now?: number): Connection {
   const desktop = account.desktopFolder || account.alias === desktopOwner ? "ready" : "missing";
   if (!signIn || signIn.signedIn === null) return { terminal: "unknown", desktop };
   if (!signIn.signedIn) return { terminal: "signedOut", desktop };
   const same = !signIn.email || !account.email || signIn.email.toLowerCase() === account.email.toLowerCase();
-  return same ? { terminal: "ready", desktop } : { terminal: "otherAccount", otherEmail: signIn.email ?? undefined, desktop };
+  if (!same) return { terminal: "otherAccount", otherEmail: signIn.email ?? undefined, desktop };
+  const endsAt = signIn.expiresAt;
+  if (now != null && endsAt != null && endsAt - now <= ENDING_SOON) {
+    return endsAt <= now ? { terminal: "signedOut", desktop } : { terminal: "ending", endsAt, desktop };
+  }
+  return { terminal: "ready", desktop };
 }
 
-/** How many accounts have a connection to make or redo; `null` until the
- * terminals were checked. */
-export function connectionSummary(accounts: { alias: string; email: string | null; desktopFolder: boolean }[], signIns: SignedIn[] | null, desktopOwner: string | null): { toFix: number } | null {
+/** How many accounts have a connection to make or redo (`toFix`), and how
+ * many of them a terminal sign-in fixes (`renew`); `null` until the terminals
+ * were checked. */
+export function connectionSummary(accounts: { alias: string; email: string | null; desktopFolder: boolean }[], signIns: SignedIn[] | null, desktopOwner: string | null, now?: number): { toFix: number; renew: number } | null {
   if (signIns == null) return null;
-  const toFix = accounts.filter((account) => {
-    const connection = connectionOf(account, signIns.find((s) => s.alias === account.alias), desktopOwner);
-    return connection.terminal === "signedOut" || connection.terminal === "otherAccount" || connection.desktop === "missing";
-  }).length;
-  return { toFix };
+  const connections = accounts.map((account) => connectionOf(account, signIns.find((s) => s.alias === account.alias), desktopOwner, now));
+  const terminal = (c: Connection) => c.terminal === "signedOut" || c.terminal === "otherAccount" || c.terminal === "ending";
+  return {
+    toFix: connections.filter((c) => terminal(c) || c.desktop === "missing").length,
+    renew: connections.filter(terminal).length,
+  };
+}
+
+/** The figures of an account nobody is signed in to: they stopped moving. */
+export function frozenLine(account: Line, now: number): string {
+  if (account.observedAt == null) return unbreakable(t("relayUnmeasured"));
+  return unbreakable(t("relayFrozen", { age: age(account.observedAt, now) }));
 }
 
 /**

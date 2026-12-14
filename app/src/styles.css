@@ -1509,3 +1509,10 @@ input:focus-visible {
   border-radius: 12px;
   background: var(--ground);
 }
+
+.summary-renew {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}

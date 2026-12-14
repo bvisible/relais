@@ -28,6 +28,10 @@ pub fn measure(force: bool) {
     };
     for account in &relais.registry.accounts {
         let now = chrono::Utc::now().timestamp();
+        // Sign-ins end on a set date: kept for the warnings, at little cost.
+        if relais.needs_login_check(&account.alias, now) {
+            let _ = relais.check_login(&account.alias, &binary, now);
+        }
         // Figures Claude Code fetched itself are taken first: no need to ask again.
         let fetched = relais
             .adopt_cached_usage(&account.alias)

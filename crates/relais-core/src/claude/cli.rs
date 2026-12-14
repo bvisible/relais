@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use crate::error::{Error, Result};
 use crate::fsutil;
+use crate::resets::iso_seconds;
 
 /// Environment variable that points Relais at a specific `claude` binary.
 pub const CLAUDE_BIN_ENV: &str = "RELAIS_CLAUDE_BIN";
@@ -25,6 +26,9 @@ pub struct AuthStatus {
     pub org_id: Option<String>,
     pub org_name: Option<String>,
     pub subscription_type: Option<String>,
+    /// Unix seconds when the sign-in ends (`loginExpiresAt`); older Claude
+    /// Code versions do not state it.
+    pub login_expires_at: Option<i64>,
 }
 
 /// Non-secret account metadata Claude Code keeps in `.claude.json`.
@@ -88,6 +92,7 @@ pub fn auth_status(binary: &Path, config_dir: Option<&Path>) -> Result<AuthStatu
                 org_id: text("orgId"),
                 org_name: text("orgName"),
                 subscription_type: text("subscriptionType"),
+                login_expires_at: text("loginExpiresAt").as_deref().and_then(iso_seconds),
             });
         }
     }
@@ -127,7 +132,7 @@ mod tests {
         path
     }
 
-    const ECHO_STATUS: &str = r#"printf '{"loggedIn":true,"email":"a@example.com","orgId":"org-1","orgName":"A","subscriptionType":"max","configDirectory":"%s"}' "${CLAUDE_CONFIG_DIR:-unset}""#;
+    const ECHO_STATUS: &str = r#"printf '{"loggedIn":true,"email":"a@example.com","orgId":"org-1","orgName":"A","subscriptionType":"max","loginExpiresAt":"2027-01-04T21:03:35.940Z","configDirectory":"%s"}' "${CLAUDE_CONFIG_DIR:-unset}""#;
 
     #[test]
     fn binary_is_found_in_path_and_skips_files_that_are_not_executable() {
@@ -165,6 +170,7 @@ mod tests {
         assert_eq!(status.email.as_deref(), Some("a@example.com"));
         assert_eq!(status.org_id.as_deref(), Some("org-1"));
         assert_eq!(status.subscription_type.as_deref(), Some("max"));
+        assert_eq!(status.login_expires_at, Some(1_799_096_615));
     }
 
     #[test]

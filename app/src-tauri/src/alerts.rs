@@ -53,6 +53,9 @@ pub fn keep_watching(app: AppHandle) {
             for due in relais.due_alerts(owner.as_deref(), now) {
                 notify_about(due);
             }
+            for (alias, ends) in relais.due_login_alerts(now) {
+                notify_login_ending(&alias, ends);
+            }
             if let Some(alias) = switch_waiting() {
                 if relais.live_desktop_sessions(now).is_empty() {
                     wait_to_switch(None);
@@ -64,6 +67,19 @@ pub fn keep_watching(app: AppHandle) {
         }
         std::thread::sleep(LOOK_EVERY);
     });
+}
+
+fn notify_login_ending(alias: &str, ends: i64) {
+    let date = chrono::DateTime::from_timestamp(ends, 0)
+        .map(|at| {
+            at.with_timezone(&chrono::Local)
+                .format("%d.%m.")
+                .to_string()
+        })
+        .unwrap_or_default();
+    let title = platform::text("alert.login", &[("alias", alias), ("date", &date)]);
+    let body = platform::text("alert.login_detail", &[]);
+    notifications::show(&title, &body, None);
 }
 
 fn notify_about(due: DueAlert) {

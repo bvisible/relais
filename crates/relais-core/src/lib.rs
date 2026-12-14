@@ -14,6 +14,7 @@ pub mod fsutil;
 pub mod history;
 pub mod integration;
 pub mod layout;
+pub mod logins;
 pub mod registry;
 pub mod resets;
 pub mod service;

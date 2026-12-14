@@ -403,6 +403,8 @@ pub struct AccountSignIn {
     signed_in: Option<bool>,
     email: Option<String>,
     plan: Option<String>,
+    /// Unix seconds when the sign-in ends, when Claude Code states it.
+    expires_at: Option<i64>,
 }
 
 /// Local midnight and the local offset, for the per-day figures.
@@ -477,19 +479,43 @@ pub async fn account_sign_ins(only: Option<String>) -> Result<Vec<AccountSignIn>
                 let status = binary
                     .as_deref()
                     .and_then(|b| claude::auth_status(b, config_dir.as_deref()).ok());
-                AccountSignIn {
-                    alias,
-                    signed_in: status.as_ref().map(|s| s.logged_in),
-                    email: status.as_ref().and_then(|s| s.email.clone()),
-                    plan: status.and_then(|s| s.subscription_type),
-                }
+                (alias, status)
             })
         })
         .collect();
+    let now = now();
     Ok(checks
         .into_iter()
         .filter_map(|check| check.join().ok())
+        .map(|(alias, status)| {
+            if let Some(status) = &status {
+                relais.note_login(&alias, status, now);
+            }
+            AccountSignIn {
+                signed_in: status.as_ref().map(|s| s.logged_in),
+                email: status.as_ref().and_then(|s| s.email.clone()),
+                expires_at: status.as_ref().and_then(|s| s.login_expires_at),
+                plan: status.and_then(|s| s.subscription_type),
+                alias,
+            }
+        })
         .collect())
+}
+
+/// Opens Terminal on `relais account renew`: every sign-in gone or ending
+/// soon, one after the other, or with `all` every account, so that they end
+/// on the same day.
+#[tauri::command]
+pub fn renew_sign_ins(window: WebviewWindow, all: bool) -> Result<(), String> {
+    let layout = layout()?;
+    let home = layout.home.display().to_string();
+    let mut args = vec!["account", "renew"];
+    if all {
+        args.push("--all");
+    }
+    platform::open_terminal_with(&layout, &home, &args)?;
+    let _ = window.hide();
+    Ok(())
 }
 
 /// Opens Terminal on `relais account login <alias>`: the sign-in page opens in

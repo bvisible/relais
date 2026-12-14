@@ -33,6 +33,7 @@ Relais keeps one workspace and changes only the sign-in:
 
 - **Alerts before the limit.** A notification at 85% and 95% of a limit names the best account to go to, and its button opens the confirmation. Another tells you when a paused account is back.
 - **Forecast.** At the current pace, the panel says when the account in use reaches its limit.
+- **Sign-in end dates.** A Claude sign-in ends about four weeks after you make it, however much you use it. Relais shows each account's date, warns five days before, and `relais account renew --all` signs every account in again in one sitting.
 - **Usage resets.** When you reset a limit on claude.ai, Relais notes it and the account is no longer shown as paused. It shows the resets an account has left, Fable ones included, when Claude Code has learned them.
 - **Resume what a switch stopped.** The sessions a switch interrupted are listed afterwards, one click from running again.
 - **Switch when it's done.** With sessions running, Relais can wait, tell you when they finish, and ask again.
