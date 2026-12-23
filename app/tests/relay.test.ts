@@ -7,7 +7,7 @@ import { projectShares } from "../src/format.ts";
 
 import { advisedOf, confirmLines, connectionOf, connectionSummary, forecastLine, frozenLine, relayOrder, resultLine, ringsOf, staleLine, usageLine } from "../src/relay.ts";
 
-const plan = (extra: Partial<{ conversations: number; own: number; live: number; untested: string | null; signIn: "parked" | "oldFolder" | "none" }> = {}) => ({ from: "main", conversations: 3, own: 0, live: 0, untested: null, signIn: "parked" as const, ...extra });
+const plan = (extra: Partial<{ conversations: number; own: number; live: number; untested: string | null; uncopied: number; signIn: "parked" | "oldFolder" | "none" }> = {}) => ({ from: "main", conversations: 3, own: 0, live: 0, untested: null, uncopied: 0, signIn: "parked" as const, ...extra });
 
 const NOW = 1_791_270_000;
 
@@ -209,4 +209,9 @@ test("the advice never rests on a reading too old, or on none", () => {
   assert.equal(advisedOf([ready("here"), old, next], fine, "here", "best", NOW), "next");
   assert.equal(advisedOf([ready("here"), never, next], fine, "here", "best", NOW), "next");
   assert.equal(advisedOf([ready("here"), old], fine, "here", "best", NOW), null);
+});
+
+test("the confirmation tells the artifacts that stay behind without a copy", () => {
+  const lines = confirmLines(plan({ uncopied: 2 }), "work", "work@example.com");
+  assert.equal(lines.at(-1), "2 artefacts de main n’ont pas de copie à jour ici : demande d’abord à Claude de les garder.");
 });

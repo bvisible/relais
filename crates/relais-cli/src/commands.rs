@@ -6,7 +6,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 
-use relais_core::artifacts::{Library, Publisher};
+use relais_core::artifacts::{Entry, Library, Publisher};
 use relais_core::claude::cli as claude;
 use relais_core::claude::desktop_app::{DesktopApp, DESKTOP_QUIT_WAIT, DESKTOP_SIGN_IN_WAIT};
 use relais_core::claude::desktop_carry::OwnConversations;
@@ -718,8 +718,12 @@ pub fn switch(target: &str) -> Outcome {
         alias => Some(alias.to_string()),
     }
     .ok_or(Failure::Core(Error::NoAccounts))?;
+    let left = relais.registry.active.clone().filter(|from| *from != alias);
     relais.registry.set_active(&alias)?;
     relais.save()?;
+    if let Some(from) = &left {
+        warn_without_copy(&relais, from);
+    }
     if let Some(account) = relais.registry.get(&alias).cloned() {
         prepare(&relais, &account);
     }
@@ -1254,6 +1258,10 @@ pub fn artifact_record() -> Outcome {
     if let Err(error) = recorded {
         log_line(&layout, "artifacts", &error);
     }
+    // A hook an older Relais installed misses the artifacts server's tools.
+    if let Err(error) = integration::refresh_artifacts_hook(&layout, now()) {
+        log_line(&layout, "artifacts", &error.to_string());
+    }
     // The skill a newer Relais words differently reaches the next session.
     if let Err(error) = integration::refresh_artifacts_skill(&layout) {
         log_line(&layout, "artifacts", &error.to_string());
@@ -1294,6 +1302,9 @@ pub fn artifacts(json: bool) -> Outcome {
             entry.title
         );
         println!("    {}", entry.url);
+        if !entry.missing.is_empty() {
+            println!("    {}", t(copy_state(entry), &[]));
+        }
         if let Some(earlier) = entry
             .continues
             .as_deref()
@@ -1303,6 +1314,70 @@ pub fn artifacts(json: bool) -> Outcome {
         }
     }
     Ok(0)
+}
+
+fn copy_state(entry: &Entry) -> &'static str {
+    if entry.files.is_empty() {
+        "artifacts.no_copy"
+    } else {
+        "artifacts.behind"
+    }
+}
+
+/// The artifacts, of every account, whose copy is missing or behind.
+pub fn artifacts_missing() -> Outcome {
+    let library = Library::new(&Layout::from_env()?);
+    let mut entries = library.list()?;
+    entries.retain(|e| !e.missing.is_empty() && e.owned != Some(false));
+    if entries.is_empty() {
+        println!("{}", t("artifacts.none_missing", &[]));
+    }
+    for entry in &entries {
+        let account = entry.account.as_deref().unwrap_or("?");
+        println!("{}  [{account}]", entry.title);
+        println!("    {}", entry.url);
+        println!("    {}", t(copy_state(entry), &[]));
+    }
+    Ok(0)
+}
+
+/// Makes `folder` the whole copy of an artifact already noted.
+pub fn artifacts_keep(artifact: &str, folder: &Path) -> Outcome {
+    let library = Library::new(&Layout::from_env()?);
+    let Some(entry) = library.keep(artifact, folder, now())? else {
+        return Err(Failure::Message(t(
+            "artifacts.not_found",
+            &[("query", artifact)],
+        )));
+    };
+    println!(
+        "{}",
+        t(
+            "artifacts.kept",
+            &[
+                ("title", &entry.title),
+                ("files", &entry.files.len().to_string())
+            ]
+        )
+    );
+    Ok(0)
+}
+
+/// Says which artifacts of the account being left have no up-to-date copy.
+fn warn_without_copy(relais: &Relais, from: &str) {
+    let entries = Library::new(&relais.layout)
+        .without_copy(from)
+        .unwrap_or_default();
+    if entries.is_empty() {
+        return;
+    }
+    let key = if entries.len() == 1 {
+        "artifacts.switch_one"
+    } else {
+        "artifacts.switch_many"
+    };
+    let count = entries.len().to_string();
+    warn(t(key, &[("n", &count), ("alias", from)]));
 }
 
 /// The page of the latest copy of the artifact matching `query`.
@@ -1316,6 +1391,15 @@ pub fn artifacts_path(query: &str) -> Outcome {
             &[("query", query)],
         )));
     };
+    if entry.files.is_empty() {
+        return Err(Failure::Message(t(
+            "artifacts.path_no_copy",
+            &[("title", &entry.title), ("url", &entry.url)],
+        )));
+    }
+    if !entry.missing.is_empty() {
+        warn(t("artifacts.behind", &[]));
+    }
     println!("{}", library.path_of(&entry).display());
     Ok(0)
 }
@@ -1497,6 +1581,7 @@ pub fn desktop(alias: Option<&str>, dry_run: bool, own: Option<OwnConversations>
         return Ok(0);
     }
     describe_plan(&plan, &email);
+    warn_without_copy(&relais, &plan.from);
     let live = relais.live_desktop_sessions(now());
     if !live.is_empty() {
         println!(

@@ -137,6 +137,7 @@ relais allow-measure            # answer, once, what Claude Code asks before Rel
 relais projects                 # what each project consumed this week
 relais artifacts                # the artifacts kept on this Mac, with their account and link
 relais artifacts path "<title>" # the page of an artifact's latest copy
+relais artifacts missing        # those whose copy is missing or behind
 relais folder set work          # this folder always starts on work; `relais folder` lists them
 relais doctor                   # check sign-ins, links and integrations
 ```
@@ -177,7 +178,7 @@ It is developed and used daily on Claude Max accounts, with or without the 5-hou
 
 ### What happens to my artifacts when I change account?
 
-An artifact belongs to the account that published it, and Claude writes its page to a temporary folder. With `relais artifacts-install` (or **Keep artifacts** in the settings), Relais copies every published artifact to `~/.relais/artifacts`, notes its link and account, and installs a skill that tells Claude to look there first. When the account in use cannot change an artifact, Claude publishes its copy as a new one, and Relais records that the new link follows the old one. To keep the same link, share the artifact once with your other accounts' addresses with “Can edit”. Comments and the page's stored data stay on claude.ai.
+An artifact belongs to the account that published it, and Claude writes its page to a temporary folder. With `relais artifacts-install` (or **Keep artifacts** in the settings), Relais copies every published artifact to `~/.relais/artifacts`, notes its link and account, and installs a skill that tells Claude to look there first. When the account in use cannot change an artifact, Claude publishes its copy as a new one, and Relais records that the new link follows the old one. Before a switch, Relais tells you which of the account's artifacts it knows of have no up-to-date copy; ask Claude to keep them while that account can still read them. To keep the same link, share the artifact once with your other accounts' addresses with “Can edit”. Comments and the page's stored data stay on claude.ai.
 
 ### Does Relais work on Windows or Linux?
 

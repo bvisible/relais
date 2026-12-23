@@ -111,6 +111,10 @@ enum Own {
 enum ArtifactsAction {
     /// Print the page of an artifact's latest copy.
     Path { query: String },
+    /// List the artifacts whose copy is missing or behind.
+    Missing,
+    /// Keep a folder of files read back from an artifact as its copy.
+    Keep { artifact: String, folder: PathBuf },
 }
 
 #[derive(Subcommand)]
@@ -182,6 +186,8 @@ fn localized_command() -> clap::Command {
         artifacts
             .mut_arg("json", |arg| arg.help(t("help.artifacts.json", &[])))
             .mut_subcommand("path", |sub| sub.about(t("help.artifacts.path", &[])))
+            .mut_subcommand("missing", |sub| sub.about(t("help.artifacts.missing", &[])))
+            .mut_subcommand("keep", |sub| sub.about(t("help.artifacts.keep", &[])))
     });
     command = command.mut_subcommand("desktop", |desktop| {
         desktop
@@ -254,6 +260,10 @@ fn main() -> ExitCode {
         Commands::Artifacts { action, json } => match action {
             None => commands::artifacts(json),
             Some(ArtifactsAction::Path { query }) => commands::artifacts_path(&query),
+            Some(ArtifactsAction::Missing) => commands::artifacts_missing(),
+            Some(ArtifactsAction::Keep { artifact, folder }) => {
+                commands::artifacts_keep(&artifact, &folder)
+            }
         },
         Commands::ArtifactsInstall => commands::artifacts_install(),
         Commands::ArtifactsUninstall => commands::artifacts_uninstall(),

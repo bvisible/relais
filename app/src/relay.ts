@@ -28,6 +28,8 @@ export type DesktopPlan = {
   live: number;
   /** Claude Desktop's version, when newer than what Relais was tested with. */
   untested: string | null;
+  /** Artifacts of the account being left without an up-to-date copy. */
+  uncopied: number;
   signIn: "parked" | "oldFolder" | "none";
 };
 
@@ -49,6 +51,7 @@ export function confirmLines(plan: DesktopPlan, alias: string, email: string): s
   if (plan.live > 0) lines.push(plan.live === 1 ? t("relayConfirmLiveOne") : t("relayConfirmLiveMany", { n: plan.live }));
   lines.push(plan.conversations === 1 ? t("relayConfirmKeepsOne") : t("relayConfirmKeepsMany", { n: plan.conversations }));
   if (plan.untested) lines.push(t("relayConfirmUntested", { version: plan.untested }));
+  if (plan.uncopied > 0) lines.push(plan.uncopied === 1 ? t("relayConfirmUncopiedOne", { from: plan.from }) : t("relayConfirmUncopiedMany", { n: plan.uncopied, from: plan.from }));
   if (plan.signIn === "none") lines.push(t("relayConfirmSignIn", { email }));
   if (plan.own > 0) lines.push(t("relayConfirmOwn", { alias, n: plan.own }));
   return lines;

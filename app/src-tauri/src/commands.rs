@@ -624,6 +624,8 @@ pub struct DesktopPlanView {
     live: usize,
     /// The app's version, when newer than what Relais was tested with.
     untested: Option<String>,
+    /// Artifacts of the account being left without an up-to-date copy.
+    uncopied: usize,
     /// `parked`, `oldFolder` or `none` (the app will ask to sign in).
     sign_in: SignIn,
 }
@@ -635,6 +637,9 @@ pub fn desktop_plan(alias: String) -> Result<DesktopPlanView, String> {
     let plan =
         desktop_switch::plan(&relais.layout, &relais.registry, &alias).map_err(desktop_error)?;
     Ok(DesktopPlanView {
+        uncopied: artifacts::Library::new(&relais.layout)
+            .without_copy(&plan.from)
+            .map_or(0, |list| list.len()),
         from: plan.from,
         conversations: plan.conversations,
         own: plan.own.len(),
@@ -854,7 +859,8 @@ pub fn reveal_artifact(key: String) -> Result<(), String> {
         .map_err(text)?
         .into_iter()
         .find(|e| e.key == key)
-        .ok_or("unknown artifact")?;
+        .filter(|e| !e.files.is_empty())
+        .ok_or("no copy of this artifact")?;
     Command::new("open")
         .arg("-R")
         .arg(library.path_of(&entry))

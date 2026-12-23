@@ -192,5 +192,14 @@
   "renew.unknown": "{alias} : date de fin inconnue",
   "doctor.account_ok_until": "{alias} : connecté en tant que {email}, jusqu'au {date}",
   "alert.login": "{alias} : la connexion finit le {date}",
-  "alert.login_detail": "Ouvre Relais et choisis « Reconnecter »."
+  "alert.login_detail": "Ouvre Relais et choisis « Reconnecter ».",
+  "help.artifacts.missing": "Lister les artefacts dont la copie manque ou est en retard",
+  "help.artifacts.keep": "Garder un dossier de fichiers relus d'un artefact comme sa copie",
+  "artifacts.no_copy": "⚠ aucune copie sur ce Mac",
+  "artifacts.behind": "⚠ la copie est en retard sur la page publiée",
+  "artifacts.none_missing": "Chaque artefact que Relais connaît a sa copie.",
+  "artifacts.kept": "{title} : copie gardée, {files} fichier(s).",
+  "artifacts.path_no_copy": "{title} n'a pas de copie sur ce Mac : relis-le depuis {url} avec son propre compte.",
+  "artifacts.switch_one": "{n} artefact de {alias} n'a pas de copie à jour ici (`relais artifacts missing`). Demande à Claude de le garder avant de quitter {alias}.",
+  "artifacts.switch_many": "{n} artefacts de {alias} n'ont pas de copie à jour ici (`relais artifacts missing`). Demande à Claude de les garder avant de quitter {alias}."
 }

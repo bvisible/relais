@@ -34,6 +34,9 @@ pub fn set_panel_shortcut(app: &AppHandle, on: bool) {
 }
 
 fn main() {
+    // Opened from an SSH session, the app inherits its marker, though it runs
+    // in the desktop session, where the Keychain answers.
+    std::env::remove_var("SSH_CONNECTION");
     let pinned = std::env::var_os(SHOW_WINDOW_ENV).is_some();
     let builder = tauri::Builder::default();
     // A menu bar app starting at login or after an update must not take the
@@ -103,6 +106,8 @@ fn main() {
                 if let Ok(layout) = relais_core::Layout::from_env() {
                     let _ = relais_core::artifacts::Library::new(&layout).repair();
                     let _ = relais_core::integration::refresh_artifacts_skill(&layout);
+                    let now = chrono::Utc::now().timestamp();
+                    let _ = relais_core::integration::refresh_artifacts_hook(&layout, now);
                 }
             });
             let shortcut = relais_core::Layout::from_env()

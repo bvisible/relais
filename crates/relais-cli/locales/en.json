@@ -192,5 +192,14 @@
   "renew.unknown": "{alias}: end date not known",
   "doctor.account_ok_until": "{alias}: signed in as {email}, until {date}",
   "alert.login": "{alias}: the sign-in ends on {date}",
-  "alert.login_detail": "Open Relais and choose “Sign in again”."
+  "alert.login_detail": "Open Relais and choose “Sign in again”.",
+  "help.artifacts.missing": "List the artifacts whose copy is missing or behind",
+  "help.artifacts.keep": "Keep a folder of files read back from an artifact as its copy",
+  "artifacts.no_copy": "⚠ no copy on this Mac",
+  "artifacts.behind": "⚠ the copy is behind the published page",
+  "artifacts.none_missing": "Every artifact Relais knows of has its copy.",
+  "artifacts.kept": "{title}: copy kept, {files} file(s).",
+  "artifacts.path_no_copy": "{title} has no copy on this Mac: read it from {url} with its own account.",
+  "artifacts.switch_one": "{n} artifact of {alias} has no up-to-date copy here (`relais artifacts missing`). Ask Claude to keep it before leaving {alias}.",
+  "artifacts.switch_many": "{n} artifacts of {alias} have no up-to-date copy here (`relais artifacts missing`). Ask Claude to keep them before leaving {alias}."
 }

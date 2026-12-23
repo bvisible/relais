@@ -216,6 +216,56 @@ pub fn uninstall_shell(layout: &Layout, now: i64) -> Result<Change> {
 /// What [`install_artifacts`] adds to `PostToolUse`: Claude Code hands every
 /// use of its `Artifact` tool to this command, in the background.
 const ARTIFACT_RECORD: &str = " artifact-record";
+/// The tools the hook listens to: Claude Code's own, and every tool of an
+/// artifacts server, so that one added later is at least noticed.
+const ARTIFACT_TOOLS: &str = "^(Artifact|mcp__.*artifacts.*__.+)$";
+
+/// Has Relais's hook listen to [`ARTIFACT_TOOLS`]. A hook of the user's in
+/// the same group keeps the group's matcher.
+fn widen_artifact_hook(entries: &mut Vec<Value>) -> bool {
+    let mut moved = Vec::new();
+    for entry in entries.iter_mut() {
+        if entry.get("matcher").and_then(Value::as_str) == Some(ARTIFACT_TOOLS) {
+            continue;
+        }
+        if let Some(list) = entry.get_mut("hooks").and_then(Value::as_array_mut) {
+            let (ours, theirs) = list.drain(..).partition(is_artifact_hook);
+            *list = theirs;
+            moved.extend::<Vec<Value>>(ours);
+        }
+    }
+    if moved.is_empty() {
+        return false;
+    }
+    entries.retain(|entry| {
+        entry
+            .get("hooks")
+            .and_then(Value::as_array)
+            .is_none_or(|list| !list.is_empty())
+    });
+    moved.truncate(1);
+    entries.push(json!({"matcher": ARTIFACT_TOOLS, "hooks": moved}));
+    true
+}
+
+/// Widens the hook an earlier Relais installed, which heard only the
+/// `Artifact` tool. Returns whether it was changed; nothing is done when
+/// artifacts are not kept.
+pub fn refresh_artifacts_hook(layout: &Layout, now: i64) -> Result<bool> {
+    let path = settings_path(layout);
+    let Some(mut settings) = fsutil::read_json(&path)? else {
+        return Ok(false);
+    };
+    let widened = settings
+        .pointer_mut("/hooks/PostToolUse")
+        .and_then(Value::as_array_mut)
+        .is_some_and(widen_artifact_hook);
+    if widened {
+        backup(&path, &layout.backups_dir().join("settings"), "json", now)?;
+        fsutil::write_json_atomic(&path, &settings)?;
+    }
+    Ok(widened)
+}
 
 fn artifact_skill_dir(layout: &Layout) -> PathBuf {
     layout.claude_dir.join("skills").join("relais-artifacts")
@@ -323,9 +373,10 @@ pub fn install_artifacts(layout: &Layout, relais: &Path, now: i64) -> Result<Cha
             }
         }
         if !found {
-            entries.push(json!({"matcher": "Artifact", "hooks": [hook]}));
+            entries.push(json!({"matcher": ARTIFACT_TOOLS, "hooks": [hook]}));
             changed = true;
         }
+        changed |= widen_artifact_hook(entries);
     }
     let skill_current = fs::read_to_string(&skill_path).is_ok_and(|text| text == skill);
     if !changed && skill_current {
@@ -547,7 +598,7 @@ mod tests {
         let post = after["hooks"]["PostToolUse"].as_array().unwrap();
         assert_eq!(post.len(), 2);
         assert_eq!(post[0]["hooks"][0]["command"], json!("lint.sh"));
-        assert_eq!(post[1]["matcher"], json!("Artifact"));
+        assert_eq!(post[1]["matcher"], json!(ARTIFACT_TOOLS));
         assert_eq!(
             post[1]["hooks"][0]["command"],
             json!("/Applications/Relais.app/Contents/MacOS/relais artifact-record")
@@ -592,6 +643,35 @@ mod tests {
             post[0]["hooks"][0]["command"],
             json!("/new/relais artifact-record")
         );
+    }
+
+    #[test]
+    fn a_hook_that_only_hears_the_old_tool_is_widened() {
+        let (_root, layout) = layout();
+        fs::write(
+            settings_path(&layout),
+            r#"{"hooks":{"PostToolUse":[{"matcher":"Artifact","hooks":[{"type":"command","command":"mine.sh"},{"type":"command","command":"/opt/relais artifact-record","async":true}]}]}}"#,
+        )
+        .unwrap();
+
+        assert!(refresh_artifacts_hook(&layout, 1).unwrap());
+
+        let post = settings(&layout)["hooks"]["PostToolUse"].clone();
+        assert_eq!(
+            post,
+            json!([
+                {"matcher": "Artifact", "hooks": [{"type": "command", "command": "mine.sh"}]},
+                {"matcher": ARTIFACT_TOOLS, "hooks": [{"type": "command", "command": "/opt/relais artifact-record", "async": true}]},
+            ])
+        );
+        assert!(!refresh_artifacts_hook(&layout, 2).unwrap(), "already wide");
+    }
+
+    #[test]
+    fn no_hook_is_added_when_artifacts_are_not_kept() {
+        let (_root, layout) = layout();
+        assert!(!refresh_artifacts_hook(&layout, 1).unwrap());
+        assert!(!settings_path(&layout).exists());
     }
 
     #[test]

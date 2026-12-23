@@ -1538,3 +1538,54 @@ fn artifacts_uninstall_takes_back_the_hook_and_the_skill() {
     let missing = env.run(&["artifacts", "path", "anything"]);
     assert!(!missing.status.success());
 }
+
+#[test]
+fn a_page_without_a_copy_is_told_before_a_switch_until_it_is_kept() {
+    let env = Env::new();
+    env.sign_in_default("main@example.com");
+    assert_ok(&env.run(&["init"]));
+    assert_ok(&env.add_account("work", "work@example.com"));
+    assert_ok(&env.run(&["switch", "main"]));
+    let settings = env.home().join(".claude/settings.json");
+    fs::write(
+        &settings,
+        r#"{"hooks":{"PostToolUse":[{"matcher":"Artifact","hooks":[{"type":"command","command":"/opt/relais artifact-record","async":true}]}]}}"#,
+    )
+    .unwrap();
+    let url = "https://claude.ai/artifact/GLiMJZUoZoiExtcR3FvAcc";
+    let listing = json!({"artifacts": [{"slug": "s1", "url": url, "title": "Release board", "version": "100-a", "rel": "mine"}]});
+    let payload = json!({
+        "hook_event_name": "PostToolUse",
+        "tool_name": "mcp__claude-artifacts__list_artifacts",
+        "tool_input": {},
+        "tool_response": [{"type": "text", "text": listing.to_string()}],
+    });
+    assert_ok(&record_artifact(&env, &payload, Some("acc-main")));
+
+    // The hook an older Relais installed hears the server's tools from now on.
+    let widened = fs::read_to_string(&settings).unwrap();
+    assert!(widened.contains("mcp__"), "{widened}");
+    let missing = env.run(&["artifacts", "missing"]);
+    assert_ok(&missing);
+    assert!(text(&missing).contains(url), "{}", text(&missing));
+    assert!(!env.run(&["artifacts", "path", "release"]).status.success());
+    let switched = env.run(&["switch", "work"]);
+    assert_ok(&switched);
+    assert!(
+        text(&switched).contains("1 artifact of main"),
+        "{}",
+        text(&switched)
+    );
+
+    let folder = env.root.path().join("read");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("index.html"), "<p>ok</p>").unwrap();
+    assert_ok(&env.run(&["artifacts", "keep", url, folder.to_str().unwrap()]));
+    let path = env.run(&["artifacts", "path", "release"]);
+    assert_ok(&path);
+    let page = PathBuf::from(String::from_utf8_lossy(&path.stdout).trim());
+    assert_eq!(fs::read_to_string(page).unwrap(), "<p>ok</p>");
+    assert_ok(&env.run(&["switch", "main"]));
+    let switched = env.run(&["switch", "work"]);
+    assert!(!text(&switched).contains("artifact"), "{}", text(&switched));
+}
