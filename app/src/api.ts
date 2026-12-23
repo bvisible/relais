@@ -288,7 +288,7 @@ let previewState: Overview = {
   switchWaiting: null,
   setAside: previewMode === "aside" ? 4 : 0,
   folders: previewMode === "aside" ? { "~/Projects/website": "work" } : {},
-  version: "0.3.4",
+  version: "0.3.5",
   now: nowSecs(),
 };
 
@@ -343,7 +343,7 @@ async function preview<T>(command: string, args?: Record<string, unknown>): Prom
     await new Promise((resolve) => setTimeout(resolve, 150));
     const alias = String(args?.alias);
     const target = previewState.accounts.find((a) => a.alias === alias);
-    return { from: previewState.desktopOwner ?? "", conversations: 139, own: alias === "work" ? 4 : 0, live: 1, untested: null, signIn: target?.desktopFolder ? "parked" : "none" } as T;
+    return { from: previewState.desktopOwner ?? "", conversations: 139, own: alias === "work" ? 4 : 0, live: 1, untested: null, uncopied: 2, signIn: target?.desktopFolder ? "parked" : "none" } as T;
   }
   if (command === "switch_desktop") {
     await new Promise((resolve) => setTimeout(resolve, 1600));
